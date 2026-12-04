@@ -1,9 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+
+# Корень репозитория: packaging/windows -> ../../
+ROOT = os.path.abspath(os.path.join(SPECPATH, '..', '..'))
 
 
 a = Analysis(
-    ['main.py'],
-    pathex=[],
+    [os.path.join(ROOT, 'main.py')],
+    pathex=[ROOT],
     binaries=[],
     datas=[],
     hiddenimports=[],
