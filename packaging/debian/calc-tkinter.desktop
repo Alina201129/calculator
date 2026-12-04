@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Калькулятор
+Name[en]=Calculator
+GenericName=Калькулятор
+GenericName[en]=Calculator
+Comment=Калькулятор на Python/Tkinter
+Comment[en]=Simple calculator built with Python/Tkinter
+Exec=calc-tkinter
+Icon=accessories-calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculator;math;калькулятор;арифметика;
+StartupNotify=true
