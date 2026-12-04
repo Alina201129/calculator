@@ -2,3 +2,9 @@ build/
 dist/
 *.exe
 __pycache__/
+
+# Arch Linux (makepkg)
+src/
+pkg/
+*.pkg.tar.*
+

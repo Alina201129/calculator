@@ -1,0 +1,23 @@
+# Maintainer: Команда разработки калькулятора
+pkgname=calculator
+pkgver=1.0
+pkgrel=1
+pkgdesc="Простой калькулятор на Python/Tkinter"
+arch=('any')
+url=""
+license=('custom')
+depends=('python' 'tk')
+
+# Исходники приложения лежат в корне репозитория и не дублируются здесь!!!
+
+source=()
+sha256sums=()
+
+package() {
+    local repo="$startdir/../.."
+
+    install -Dm644 "$repo/main.py" "$pkgdir/usr/lib/$pkgname/main.py"
+    install -Dm644 "$repo/operations.py" "$pkgdir/usr/lib/$pkgname/operations.py"
+    install -Dm755 "$startdir/calculator.sh" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 "$startdir/calculator.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+}

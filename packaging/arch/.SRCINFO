@@ -1,0 +1,10 @@
+pkgbase = calculator
+	pkgdesc = Простой калькулятор на Python/Tkinter
+	pkgver = 1.0
+	pkgrel = 1
+	arch = any
+	license = custom
+	depends = python
+	depends = tk
+
+pkgname = calculator
