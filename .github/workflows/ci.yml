@@ -59,7 +59,7 @@ jobs:
         if: matrix.platform == 'debian'
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3 python3-tk xvfb xauth fonts-dejavu-core dpkg-dev git
+          apt-get install -y --no-install-recommends python3 python3-tk xvfb xauth fonts-dejavu-core dpkg-dev git ca-certificates
 
       - name: 1. Sync
         uses: actions/checkout@v4
