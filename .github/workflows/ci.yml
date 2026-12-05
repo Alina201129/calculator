@@ -1,0 +1,220 @@
+#   1. sync    — checkout репозитория;
+#   2. build   — компиляция и проверка импорта модулей;
+#   3. test    — unit-тесты;
+#   4. package — сборка пакета/установщика;
+#   5. install — установка и проверка приложения.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  linux:
+    name: Linux / ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: arch
+            image: archlinux:base-devel
+            python: python
+            package_glob: dist/*.pkg.tar.zst
+          - platform: debian
+            image: debian:bookworm-slim
+            python: python3
+            package_glob: dist/*.deb
+    container:
+      image: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Git нужен до actions/checkout: в этих образах его нет.
+      - name: Install system dependencies (Arch)
+        if: matrix.platform == 'arch'
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed python tk xorg-server-xvfb git ttf-dejavu
+
+      - name: Install system dependencies (Debian)
+        if: matrix.platform == 'debian'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-tk xvfb xauth fonts-dejavu-core dpkg-dev git ca-certificates
+
+      - name: 1. Sync
+        uses: actions/checkout@v4
+
+      - name: 2. Build
+        run: |
+          ${{ matrix.python }} --version
+          ${{ matrix.python }} -m compileall -q -f main.py operations.py unit_test.py
+          xvfb-run -a ${{ matrix.python }} -c "import main, operations, unit_test; main.window.destroy(); print('Modules import OK')"
+
+      - name: 3. Test
+        run: xvfb-run -a ${{ matrix.python }} -m unittest -v unit_test.py
+
+      - name: 4. Package (Arch)
+        if: matrix.platform == 'arch'
+        run: |
+          set -e
+          id builder >/dev/null 2>&1 || useradd -m builder
+          rm -rf /tmp/calculator-build
+          cp -a "$GITHUB_WORKSPACE" /tmp/calculator-build
+          chown -R builder:builder /tmp/calculator-build
+          su - builder -c "cd /tmp/calculator-build/packaging/arch && makepkg -f --noconfirm"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp /tmp/calculator-build/packaging/arch/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+
+      - name: 4. Package (Debian)
+        if: matrix.platform == 'debian'
+        run: |
+          packaging/debian/build.sh
+          mkdir -p dist
+          cp packaging/debian/*.deb dist/
+
+      - name: 5. Install and smoke test (Arch)
+        if: matrix.platform == 'arch'
+        run: |
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          test -x /usr/bin/calculator
+          test -f /usr/lib/calculator/main.py
+          test -f /usr/lib/calculator/operations.py
+          test -f /usr/share/applications/calculator.desktop
+          xvfb-run -a python -c "
+          import sys
+          sys.path.insert(0, '/usr/lib/calculator')
+          import main
+          main.input_text.set('2 + 2')
+          main.equal()
+          assert main.input_text.get() == '4', main.input_text.get()
+          main.window.destroy()
+          print('Installed application works')
+          "
+
+      - name: 5. Install and smoke test (Debian)
+        if: matrix.platform == 'debian'
+        run: |
+          apt-get install -y --no-install-recommends ./dist/*.deb
+          test -x /usr/bin/calc-tkinter
+          test -f /usr/share/calc-tkinter/main.py
+          test -f /usr/share/calc-tkinter/operations.py
+          test -f /usr/share/applications/calc-tkinter.desktop
+          xvfb-run -a python3 -c "
+          import sys
+          sys.path.insert(0, '/usr/share/calc-tkinter')
+          import main
+          main.input_text.set('2 + 2')
+          main.equal()
+          assert main.input_text.get() == '4', main.input_text.get()
+          main.window.destroy()
+          print('Installed application works')
+          "
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}-package
+          path: ${{ matrix.package_glob }}
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: 1. Sync
+        uses: actions/checkout@v4
+
+      - name: 2. Build
+        run: |
+          $ErrorActionPreference = "Stop"
+          python --version
+          python -c "import tkinter; print('tkinter', tkinter.TkVersion)"
+          if ($LASTEXITCODE -ne 0) { throw "Python without tkinter" }
+          python -m compileall -q -f main.py operations.py unit_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import main, operations, unit_test; main.window.destroy(); print('Modules import OK')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 3. Test
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m unittest -v unit_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 4. Package
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --upgrade pyinstaller
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          python -m PyInstaller --noconfirm --clean --distpath "$env:GITHUB_WORKSPACE\dist" --workpath "$env:GITHUB_WORKSPACE\build" packaging\windows\Calculator.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+
+          & $iscc packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem dist\Calculator\Calculator.exe, dist\installer\Calculator_Setup.exe
+
+      - name: 5. Install and smoke test
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Get-ChildItem dist\installer -Filter *.exe | Select-Object -First 1
+          if (-not $installer) { throw "Installer not found" }
+
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)" }
+
+          $app = Join-Path $env:ProgramFiles 'Calculator\Calculator.exe'
+          if (-not (Test-Path $app)) { throw "Calculator.exe was not installed" }
+
+          $uninstaller = Join-Path (Split-Path $app) 'unins000.exe'
+          if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not installed" }
+
+          $process = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 3
+          if ($process.HasExited) { throw "Calculator exited immediately with code $($process.ExitCode)" }
+          Stop-Process -Id $process.Id -Force
+
+          Write-Host "Installed and started $app"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          path: |
+            dist/Calculator/
+            dist/installer/*.exe
+          if-no-files-found: error

@@ -7,17 +7,9 @@
 - Inno Setup 6 (`ISCC.exe`; по умолчанию ищется в
   `C:\Program Files (x86)\Inno Setup 6\`, иначе — в `PATH`).
 
-## Сборка одной командой
+## Сборка
 
 Из корня репозитория:
-
-```bat
-packaging\windows\build.bat
-```
-
-Скрипт сам переходит в корень репозитория, собирает приложение и установщик.
-
-## Вручную
 
 ```bat
 pyinstaller --noconfirm --clean --distpath "%CD%\dist" --workpath "%CD%\build" packaging\windows\Calculator.spec
